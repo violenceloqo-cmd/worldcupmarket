@@ -1,0 +1,450 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─────────────────────────── Enums ───────────────────────────
+
+enum UserRole {
+  USER
+  TRUSTED_CREATOR
+  ADMIN
+}
+
+enum Currency {
+  SOL
+  USDC
+}
+
+enum Sport {
+  FOOTBALL
+}
+
+enum League {
+  WORLD_CUP
+  CHAMPIONS_LEAGUE
+  PREMIER_LEAGUE
+  LA_LIGA
+  OTHER
+}
+
+enum MarketCategory {
+  MATCH_WINNER
+  TOURNAMENT_WINNER
+  GOALS
+  ASSISTS
+  PLAYER_PERFORMANCE
+  TEAM_PERFORMANCE
+  TRANSFERS
+  INJURIES
+  RECORDS
+  SPECIAL
+}
+
+enum MarketStatus {
+  DRAFT
+  PENDING_APPROVAL
+  OPEN
+  CLOSED
+  RESOLVED
+  DISPUTED
+  CANCELLED
+}
+
+enum MarketOutcome {
+  YES
+  NO
+  INVALID
+}
+
+enum TradeSide {
+  YES
+  NO
+}
+
+enum TradeAction {
+  BUY
+  SELL
+}
+
+enum ProposalStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum LedgerType {
+  DEPOSIT
+  WITHDRAWAL
+  TRADE_DEBIT
+  TRADE_CREDIT
+  RESOLUTION_PAYOUT
+  FEE
+}
+
+enum TransferStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+enum BadgeType {
+  FIRST_TRADE
+  TEN_TRADES
+  HUNDRED_TRADES
+  FIRST_WIN
+  HOT_STREAK
+  WHALE
+  ORACLE
+  EARLY_ADOPTER
+  MARKET_MAKER
+  TOP_TRADER
+}
+
+// ─────────────────────────── Auth ───────────────────────────
+
+model User {
+  id                String    @id @default(cuid())
+  email             String?   @unique
+  emailVerified     DateTime?
+  name              String?
+  username          String?   @unique
+  image             String?
+  role              UserRole  @default(USER)
+  preferredCurrency Currency  @default(USDC)
+
+  balanceSol  Decimal @default(0) @db.Decimal(20, 9)
+  balanceUsdc Decimal @default(0) @db.Decimal(20, 6)
+
+  totalVolume Decimal @default(0) @db.Decimal(20, 6)
+  totalPnl    Decimal @default(0) @db.Decimal(20, 6)
+  winCount    Int     @default(0)
+  lossCount   Int     @default(0)
+  tradeCount  Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  wallets         Wallet[]
+  positions       Position[]
+  trades          Trade[]
+  proposals       MarketProposal[]
+  createdMarkets  Market[]         @relation("MarketCreator")
+  approvedMarkets Market[]         @relation("MarketApprover")
+  comments        Comment[]
+  achievements    Achievement[]
+  ledgerEntries   LedgerEntry[]
+  deposits        Deposit[]
+  withdrawals     Withdrawal[]
+  disputes        Dispute[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Wallet {
+  id        String   @id @default(cuid())
+  userId    String
+  publicKey String   @unique
+  chain     String   @default("SOLANA")
+  isPrimary Boolean  @default(false)
+  linkedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─────────────────────── Competitions ───────────────────────
+
+model Competition {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  sport     Sport    @default(FOOTBALL)
+  league    League
+  season    String
+  startDate DateTime
+  endDate   DateTime
+
+  markets Market[]
+}
+
+// ───────────────────────── Markets ──────────────────────────
+
+model Market {
+  id                 String         @id @default(cuid())
+  slug               String         @unique
+  question           String
+  description        String         @db.Text
+  category           MarketCategory
+  status             MarketStatus   @default(OPEN)
+  resolutionCriteria String         @db.Text
+  resolutionSource   String
+  closesAt           DateTime
+  resolvedAt         DateTime?
+  outcome            MarketOutcome?
+
+  yesPool      Decimal  @db.Decimal(20, 6)
+  noPool       Decimal  @db.Decimal(20, 6)
+  liquidity    Decimal  @default(0) @db.Decimal(20, 6)
+  volume       Decimal  @default(0) @db.Decimal(20, 6)
+  openInterest Decimal  @default(0) @db.Decimal(20, 6)
+  feeBps       Int      @default(200)
+  currency     Currency @default(USDC)
+
+  competitionId String?
+  createdById   String
+  approvedById  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  competition Competition? @relation(fields: [competitionId], references: [id])
+  createdBy   User         @relation("MarketCreator", fields: [createdById], references: [id])
+  approvedBy  User?        @relation("MarketApprover", fields: [approvedById], references: [id])
+
+  positions Position[]
+  trades    Trade[]
+  snapshots PriceSnapshot[]
+  comments  Comment[]
+  disputes  Dispute[]
+  proposal  MarketProposal?
+
+  @@index([status, closesAt])
+  @@index([category, volume(sort: Desc)])
+}
+
+model MarketProposal {
+  id                 String         @id @default(cuid())
+  question           String
+  description        String         @db.Text
+  category           MarketCategory
+  resolutionCriteria String         @db.Text
+  resolutionSource   String
+  closesAt           DateTime
+  initialLiquidity   Decimal        @db.Decimal(20, 6)
+  currency           Currency       @default(USDC)
+  status             ProposalStatus @default(SUBMITTED)
+  reviewerNotes      String?
+
+  submittedById String
+  marketId      String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  submittedBy User    @relation(fields: [submittedById], references: [id])
+  market      Market? @relation(fields: [marketId], references: [id])
+
+  @@index([status, createdAt])
+}
+
+model PriceSnapshot {
+  id        String   @id @default(cuid())
+  marketId  String
+  yesPrice  Decimal  @db.Decimal(8, 6)
+  noPrice   Decimal  @db.Decimal(8, 6)
+  volume24h Decimal  @default(0) @db.Decimal(20, 6)
+  timestamp DateTime @default(now())
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+
+  @@index([marketId, timestamp])
+}
+
+model Comment {
+  id       String  @id @default(cuid())
+  marketId String
+  userId   String
+  body     String  @db.Text
+  parentId String?
+
+  createdAt DateTime @default(now())
+
+  market  Market    @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  Comment?  @relation("Replies", fields: [parentId], references: [id])
+  replies Comment[] @relation("Replies")
+
+  @@index([marketId, createdAt])
+}
+
+// ───────────────────────── Trading ──────────────────────────
+
+model Trade {
+  id            String      @id @default(cuid())
+  marketId      String
+  userId        String
+  side          TradeSide
+  action        TradeAction
+  currency      Currency
+  shares        Decimal     @db.Decimal(20, 6)
+  pricePerShare Decimal     @db.Decimal(8, 6)
+  totalCost     Decimal     @db.Decimal(20, 6)
+  fee           Decimal     @db.Decimal(20, 6)
+
+  createdAt DateTime @default(now())
+
+  market Market @relation(fields: [marketId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([marketId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Position {
+  id            String    @id @default(cuid())
+  marketId      String
+  userId        String
+  side          TradeSide
+  shares        Decimal   @db.Decimal(20, 6)
+  avgEntryPrice Decimal   @db.Decimal(8, 6)
+  realizedPnl   Decimal   @default(0) @db.Decimal(20, 6)
+  updatedAt     DateTime  @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([marketId, userId, side])
+  @@index([userId])
+}
+
+// ────────────────────────── Ledger ──────────────────────────
+
+model LedgerEntry {
+  id              String     @id @default(cuid())
+  userId          String
+  type            LedgerType
+  currency        Currency
+  amount          Decimal    @db.Decimal(20, 9)
+  balanceAfter    Decimal    @db.Decimal(20, 9)
+  referenceId     String?
+  solanaSignature String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+model Deposit {
+  id         String         @id @default(cuid())
+  userId     String
+  currency   Currency
+  amount     Decimal        @db.Decimal(20, 9)
+  signature  String?        @unique
+  memo       String         @unique
+  status     TransferStatus @default(PENDING)
+  detectedAt DateTime?
+  createdAt  DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([status])
+  @@index([userId, createdAt])
+}
+
+model Withdrawal {
+  id                String         @id @default(cuid())
+  userId            String
+  currency          Currency
+  amount            Decimal        @db.Decimal(20, 9)
+  destinationWallet String
+  status            TransferStatus @default(PENDING)
+  signature         String?
+  requestedAt       DateTime       @default(now())
+  processedAt       DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([status])
+  @@index([userId, requestedAt])
+}
+
+// ───────────────────── Gamification/Admin ───────────────────
+
+model Achievement {
+  id       String    @id @default(cuid())
+  userId   String
+  badge    BadgeType
+  earnedAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badge])
+}
+
+model Dispute {
+  id         String        @id @default(cuid())
+  marketId   String
+  userId     String
+  reason     String        @db.Text
+  status     DisputeStatus @default(OPEN)
+  resolution String?       @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([status])
+}
+
+model PlatformStats {
+  id           String   @id @default(cuid())
+  date         DateTime @unique @db.Date
+  dailyVolume  Decimal  @default(0) @db.Decimal(20, 6)
+  revenue      Decimal  @default(0) @db.Decimal(20, 6)
+  activeUsers  Int      @default(0)
+  marketCount  Int      @default(0)
+  openInterest Decimal  @default(0) @db.Decimal(20, 6)
+}

@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/cron/deposits", "schedule": "* * * * *" },
+    { "path": "/api/cron/close-markets", "schedule": "*/5 * * * *" }
+  ]
+}
